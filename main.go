@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
     "errors"
+    "math/rand"
 	"github.com/ziad-ziad/pokedex/internal/pokecache"
     "github.com/ziad-ziad/pokedex/internal/pokeapi"
-
 )
 
 // defines a single REPL command with its metadata and execution logic
@@ -19,11 +19,12 @@ type cliCommand struct {
 	callback    func(*config, []string) error
 }
 
-// config holds pagination state and the shared cache 
+// config holds pagination state, the shared cache, and caught pokemon
 type config struct {
 	Next      *string
 	Previous  *string
 	pokeCache pokecache.Cache
+    pokedex map[string]pokeapi.Pokemon
 }
 
 // returns all available CLI commands
@@ -53,6 +54,11 @@ func commands() map[string]cliCommand {
             name:        "explore",
             description: "Displayes a list of Pokemons in an area",
             callback:    exploreCommand,
+        },
+        "catch": {
+            name:        "catch",
+            description: "Catches a pokemon",
+            callback:    catchCommand,
         },
 	}
 }
@@ -137,10 +143,36 @@ func exploreCommand(cfg *config, args []string) error {
 	return nil
 }
 
+// attempts to catch a pokemon based on its base experience.
+func catchCommand(cfg *config, args []string) error {
+	if len(args) != 1 {
+		return errors.New("you must provide a location area name")
+	}
+
+    name := args[0]
+    fmt.Printf("Throwing a Pokeball at %v...\n", name)
+
+    pokemon, err := pokeapi.FetchPokemon(&cfg.pokeCache, name)
+    if err != nil {
+        return err
+    }
+
+    if rand.Intn(pokemon.BaseExperience) < 40 {
+        fmt.Printf("%v was caught!\n", pokemon.Name)
+        cfg.pokedex[pokemon.Name] = *pokemon
+
+    } else {
+        fmt.Printf("%v escaped!\n", pokemon.Name)
+    }
+
+    return nil
+}
+
 func main() {
 	// cfg tracks pagination state and the shared cache
 	cfg := &config{
 		pokeCache: *pokecache.NewCache(5 * time.Second),
+        pokedex: map[string]pokeapi.Pokemon{},
 	}
 
 	// Initializing a scanner to read input continuously from the stdin

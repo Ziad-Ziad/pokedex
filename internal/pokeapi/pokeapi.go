@@ -25,6 +25,11 @@ type exploreResponse struct {
     } `json:"pokemon_encounters"`
 }
 
+type Pokemon struct {
+	Name string		   `json:"name"`
+	BaseExperience int `json:"base_experience"`
+}
+
 // handles cache lookup, network fetch, caching, and pagination update for a given URL
 func FetchLocationArea(cfg *pokecache.Cache, url string) (*locationAreaResponse, error) {
 	var result locationAreaResponse
@@ -77,7 +82,7 @@ func FetchExploreArea(cfg *pokecache.Cache, url string) (*exploreResponse, error
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == 400 {
+	if resp.StatusCode == 404 {
 		return nil, fmt.Errorf("location area not found")
 	}
 
@@ -94,4 +99,44 @@ func FetchExploreArea(cfg *pokecache.Cache, url string) (*exploreResponse, error
 	}
 
 	return &result, nil
+}
+
+// fetches and caches pokemon data by name
+func FetchPokemon(cache *pokecache.Cache, name string) (*Pokemon, error) {
+	var result Pokemon
+
+	url := "https://pokeapi.co/api/v2/pokemon/" + name
+
+	// cache hit: unmarshal and return without making an api request
+	if val, ok := cache.Get(url); ok {
+		if err := json.Unmarshal(val, &result); err != nil {
+			return nil, err
+		}
+		return &result, nil
+	}
+
+	resp, err := http.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == 404 {
+		return nil, fmt.Errorf("pokemon %v not found", name)
+	}
+	
+	// read the full response body so we can cache the raw bytes
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	cache.Add(url, data)
+
+	if err = json.Unmarshal(data, &result); err != nil {
+		return nil, err
+	}
+
+	return &result, nil
+
 }
