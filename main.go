@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 	"time"
-
+    "errors"
 	"github.com/ziad-ziad/pokedex/internal/pokecache"
 )
 
@@ -17,7 +17,7 @@ import (
 type cliCommand struct {
 	name        string
 	description string
-	callback    func(*config) error
+	callback    func(*config, []string) error
 }
 
 // config holds pagination state and the shared cache 
@@ -34,6 +34,14 @@ type locationAreaResponse struct {
 	Results  []struct {
 		Name string `json:"name"`
 	} `json:"results"`
+}
+
+type exploreResponse struct {
+    PokemonEncounters []struct {
+        Pokemon struct {
+            Name string `json:"name"`
+        } `json:"pokemon"`
+    } `json:"pokemon_encounters"`
 }
 
 // returns all available CLI commands
@@ -59,18 +67,23 @@ func commands() map[string]cliCommand {
 			description: "Displays the previous 20 location areas",
 			callback:    mapbCommand,
 		},
+        "explore": {
+            name:        "explore",
+            description: "Displayes a list of Pokemons in an area",
+            callback:    exploreCommand,
+        },
 	}
 }
 
 // end the program
-func exitCommand(cfg *config) error {
+func exitCommand(cfg *config, args []string) error {
 	fmt.Println("Closing the Pokedex... Goodbye!")
 	os.Exit(0)
 	return nil
 }
 
 // prints all available commands and their descriptions.
-func helpCommand(cfg *config) error {
+func helpCommand(cfg *config, args []string) error {
 	println("Welcome to the Pokedex!")
 	println("Usage:\n")
 	for k, v := range commands() {
@@ -81,7 +94,7 @@ func helpCommand(cfg *config) error {
 
 // fetches the next 20 location areas and updates pagination state
 // serves from cache if available, otherwise fetches from the network and caches the response
-func mapCommand(cfg *config) error {
+func mapCommand(cfg *config, args []string) error {
 	url := "https://pokeapi.co/api/v2/location-area/"
 	if cfg.Next != nil {
 		url = *cfg.Next
@@ -91,7 +104,7 @@ func mapCommand(cfg *config) error {
 
 // fetches the previous 20 location areas and updates pagination
 // if already on the first page, prints a message and returns early
-func mapbCommand(cfg *config) error {
+func mapbCommand(cfg *config, args []string) error {
 	if cfg.Previous == nil {
 		fmt.Println("you're on the first page")
 		return nil
@@ -142,6 +155,66 @@ func fetchLocationArea(cfg *config, url string) error {
 	return nil
 }
 
+// fetches and caches explore data for a given location area URL.
+func fetchExploreArea(cfg *config, url string) (*exploreResponse, error) {
+    var result exploreResponse
+
+	// cache hit: unmarshal and return without making an api request
+	if val, ok := cfg.pokeCache.Get(url); ok {
+		if err := json.Unmarshal(val, &result); err != nil {
+			return nil, err
+		}
+		return &result, nil
+	}
+
+	resp, err := http.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == 400 {
+		return nil, fmt.Errorf("location area not found")
+	}
+
+	// read the full response body so we can cache the raw bytes
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.pokeCache.Add(url, data)
+
+	if err := json.Unmarshal(data, &result); err != nil {
+		return nil, err
+	}
+
+	return &result, nil
+}
+
+// explores a location area and prints all pokemon encounters found there.
+func exploreCommand(cfg *config, args []string) error {
+	if len(args) != 1 {
+		return errors.New("you must provide a location area name")
+	}
+
+	area := args[0]
+	fmt.Printf("Exploring %s...\n", area)
+
+	url := "https://pokeapi.co/api/v2/location-area/" + area
+	result, err := fetchExploreArea(cfg, url)
+	if err != nil {
+		return err
+	}
+
+	fmt.Println("Found pokemon:")
+	for _, encounter := range result.PokemonEncounters {
+		fmt.Printf(" - %s\n", encounter.Pokemon.Name)
+	}
+
+	return nil
+}
+
 func main() {
 	// cfg tracks pagination state and the shared cache
 	cfg := &config{
@@ -159,13 +232,24 @@ func main() {
 		scanner.Scan()
 
 		// passing the stdin to the cleaninput function
-		firtWord := cleanInput(scanner.Text())[0]
+        words := cleanInput(scanner.Text())
+
+        if len(words) == 0 {
+            continue
+        }
+
+		firtWord := words[0]
+
+        args := []string{}
+        if len(words) > 1 {
+            args = words[1:]
+        }
 
 		command, exists := commands()[firtWord]
 		if exists {
-			err := command.callback(cfg)
+			err := command.callback(cfg, args)
 			if err != nil {
-				fmt.Printf("Error executing command: %v", err)
+				fmt.Printf("Error executing command: %v\n", err)
 			}
 		}
 	}
