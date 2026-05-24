@@ -2,14 +2,16 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"math"
+	"math/rand"
 	"os"
 	"strings"
 	"time"
-    "errors"
-    "math/rand"
+
+	"github.com/ziad-ziad/pokedex/internal/pokeapi"
 	"github.com/ziad-ziad/pokedex/internal/pokecache"
-    "github.com/ziad-ziad/pokedex/internal/pokeapi"
 )
 
 // defines a single REPL command with its metadata and execution logic
@@ -157,7 +159,11 @@ func catchCommand(cfg *config, args []string) error {
         return err
     }
 
-    if rand.Intn(pokemon.BaseExperience) < 40 {
+    // roll a random value from an exponential distribution with fixed lambda.
+    // the pokemon's base experience acts as the threshold — higher base experience = harder to catch.
+    const lambda = 0.01
+    roll := -math.Log(1-rand.Float64()) / lambda
+    if roll > float64(pokemon.BaseExperience) {
         fmt.Printf("%v was caught!\n", pokemon.Name)
         cfg.pokedex[pokemon.Name] = *pokemon
 
