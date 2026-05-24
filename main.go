@@ -86,72 +86,25 @@ func mapCommand(cfg *config) error {
 	if cfg.Next != nil {
 		url = *cfg.Next
 	}
-
-	// cache hit: unmarshal and return without making an api request
-	if val, ok := cfg.pokeCache.Get(url); ok {
-		var result locationAreaResponse
-		err := json.Unmarshal(val, &result)
-		if err != nil {
-			return err
-		}
-		cfg.Next = result.Next
-		cfg.Previous = result.Previous
-		for _, area := range result.Results {
-			fmt.Println(area.Name)
-		}
-		return nil
-	}
-
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
-		return err
-	}
-
-	client := &http.Client{}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	// read the full response body so we can cache the raw bytes
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-
-	cfg.pokeCache.Add(url, data)
-
-	var result locationAreaResponse
-	err = json.Unmarshal(data, &result)
-	if err != nil {
-		return err
-	}
-
-	cfg.Next = result.Next
-	cfg.Previous = result.Previous
-	for _, area := range result.Results {
-		fmt.Println(area.Name)
-	}
-	return nil
+	return fetchLocationArea(cfg, url)
 }
 
 // fetches the previous 20 location areas and updates pagination
 // if already on the first page, prints a message and returns early
 func mapbCommand(cfg *config) error {
-	var result locationAreaResponse
-
 	if cfg.Previous == nil {
 		fmt.Println("you're on the first page")
 		return nil
 	}
+	return fetchLocationArea(cfg, *cfg.Previous)
+}
 
-	url := *cfg.Previous
-
+// handles cache lookup, network fetch, caching, and pagination update for a given URL
+func fetchLocationArea(cfg *config, url string) error {
 	// cache hit: unmarshal and return without making an api request
 	if val, ok := cfg.pokeCache.Get(url); ok {
-		err := json.Unmarshal(val, &result)
-		if err != nil {
+		var result locationAreaResponse
+		if err := json.Unmarshal(val, &result); err != nil {
 			return err
 		}
 		cfg.Next = result.Next
@@ -168,6 +121,7 @@ func mapbCommand(cfg *config) error {
 	}
 	defer resp.Body.Close()
 
+	// read the full response body so we can cache the raw bytes
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return err
@@ -175,17 +129,16 @@ func mapbCommand(cfg *config) error {
 
 	cfg.pokeCache.Add(url, data)
 
-	err = json.Unmarshal(data, &result)
-	if err != nil {
+	var result locationAreaResponse
+	if err := json.Unmarshal(data, &result); err != nil {
 		return err
 	}
 
-	for _, v := range result.Results {
-		fmt.Println(v.Name)
-	}
 	cfg.Next = result.Next
 	cfg.Previous = result.Previous
-
+	for _, area := range result.Results {
+		fmt.Println(area.Name)
+	}
 	return nil
 }
 
