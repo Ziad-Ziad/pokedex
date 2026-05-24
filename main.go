@@ -2,15 +2,14 @@ package main
 
 import (
 	"bufio"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"strings"
 	"time"
     "errors"
 	"github.com/ziad-ziad/pokedex/internal/pokecache"
+    "github.com/ziad-ziad/pokedex/internal/pokeapi"
+
 )
 
 // defines a single REPL command with its metadata and execution logic
@@ -25,23 +24,6 @@ type config struct {
 	Next      *string
 	Previous  *string
 	pokeCache pokecache.Cache
-}
-
-// locationAreaResponse has the JSON structure returned by the location-area endpoint
-type locationAreaResponse struct {
-	Next     *string `json:"next"`
-	Previous *string `json:"previous"`
-	Results  []struct {
-		Name string `json:"name"`
-	} `json:"results"`
-}
-
-type exploreResponse struct {
-    PokemonEncounters []struct {
-        Pokemon struct {
-            Name string `json:"name"`
-        } `json:"pokemon"`
-    } `json:"pokemon_encounters"`
 }
 
 // returns all available CLI commands
@@ -99,7 +81,17 @@ func mapCommand(cfg *config, args []string) error {
 	if cfg.Next != nil {
 		url = *cfg.Next
 	}
-	return fetchLocationArea(cfg, url)
+    result, err := pokeapi.FetchLocationArea(&cfg.pokeCache, url)
+    if err != nil {
+        return err
+    }
+    cfg.Next = result.Next
+    cfg.Previous = result.Previous
+    for _, area := range result.Results {
+        fmt.Println(area.Name)
+    }
+
+    return nil
 }
 
 // fetches the previous 20 location areas and updates pagination
@@ -109,88 +101,18 @@ func mapbCommand(cfg *config, args []string) error {
 		fmt.Println("you're on the first page")
 		return nil
 	}
-	return fetchLocationArea(cfg, *cfg.Previous)
+    result, err := pokeapi.FetchLocationArea(&cfg.pokeCache, *cfg.Previous)
+    if err != nil {
+        return err
+    }
+    cfg.Next = result.Next
+    cfg.Previous = result.Previous
+    for _, area := range result.Results {
+        fmt.Println(area.Name)
+    }
+    return nil
 }
 
-// handles cache lookup, network fetch, caching, and pagination update for a given URL
-func fetchLocationArea(cfg *config, url string) error {
-	// cache hit: unmarshal and return without making an api request
-	if val, ok := cfg.pokeCache.Get(url); ok {
-		var result locationAreaResponse
-		if err := json.Unmarshal(val, &result); err != nil {
-			return err
-		}
-		cfg.Next = result.Next
-		cfg.Previous = result.Previous
-		for _, area := range result.Results {
-			fmt.Println(area.Name)
-		}
-		return nil
-	}
-
-	resp, err := http.Get(url)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	// read the full response body so we can cache the raw bytes
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-
-	cfg.pokeCache.Add(url, data)
-
-	var result locationAreaResponse
-	if err := json.Unmarshal(data, &result); err != nil {
-		return err
-	}
-
-	cfg.Next = result.Next
-	cfg.Previous = result.Previous
-	for _, area := range result.Results {
-		fmt.Println(area.Name)
-	}
-	return nil
-}
-
-// fetches and caches explore data for a given location area URL.
-func fetchExploreArea(cfg *config, url string) (*exploreResponse, error) {
-    var result exploreResponse
-
-	// cache hit: unmarshal and return without making an api request
-	if val, ok := cfg.pokeCache.Get(url); ok {
-		if err := json.Unmarshal(val, &result); err != nil {
-			return nil, err
-		}
-		return &result, nil
-	}
-
-	resp, err := http.Get(url)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == 400 {
-		return nil, fmt.Errorf("location area not found")
-	}
-
-	// read the full response body so we can cache the raw bytes
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	cfg.pokeCache.Add(url, data)
-
-	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, err
-	}
-
-	return &result, nil
-}
 
 // explores a location area and prints all pokemon encounters found there.
 func exploreCommand(cfg *config, args []string) error {
@@ -202,7 +124,7 @@ func exploreCommand(cfg *config, args []string) error {
 	fmt.Printf("Exploring %s...\n", area)
 
 	url := "https://pokeapi.co/api/v2/location-area/" + area
-	result, err := fetchExploreArea(cfg, url)
+    result, err := pokeapi.FetchExploreArea(&cfg.pokeCache, url)
 	if err != nil {
 		return err
 	}
