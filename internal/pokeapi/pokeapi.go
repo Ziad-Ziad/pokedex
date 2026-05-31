@@ -28,6 +28,16 @@ type exploreResponse struct {
 type Pokemon struct {
 	Name string		   `json:"name"`
 	BaseExperience int `json:"base_experience"`
+	Height int `json:"height"`
+	Weight int `json:"weight"`
+	Stats []struct {
+		BaseStat int `json:"base_stat"`
+		Effort int `json:"effort"`
+		Stat struct {
+			Name string `json:"name"`
+			URL string `json:"url"`
+		} `json:"stat"`
+	} `json:"stats"`
 }
 
 // handles cache lookup, network fetch, caching, and pagination update for a given URL

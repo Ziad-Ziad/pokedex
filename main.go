@@ -62,6 +62,11 @@ func commands() map[string]cliCommand {
             description: "Catches a pokemon",
             callback:    catchCommand,
         },
+		"pokedex": {
+			name:		 "pokedex",
+			description: "List all caught pokemons",
+			callback: 	 pokedexCommand,
+		},
 	}
 }
 
@@ -172,6 +177,22 @@ func catchCommand(cfg *config, args []string) error {
     }
 
     return nil
+}
+
+// prints all pokemon currently in the pokedex.
+func pokedexCommand(cfg *config, args []string) error {
+
+	if len(args) != 0 {
+		return errors.New("This command does not take arugemtns")
+	}
+
+	fmt.Println("Your pokedex:")
+
+	for k := range cfg.pokedex {
+		fmt.Printf("- %v\n", k)
+	}
+
+	return nil
 }
 
 func main() {
